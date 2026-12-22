@@ -51,12 +51,13 @@ npm run dev
 
 哪裡都沒去。辨識、裁切、調色都在你的瀏覽器裡做。
 
-辨識用的 MediaPipe 套件原本會把使用統計傳給 Google，這裡用瀏覽器的 [Content-Security-Policy](index.html) 擋掉了。
+辨識用的 MediaPipe 套件原本會把使用統計傳給 Google，這裡用瀏覽器的 [Content-Security-Policy](index.html) 擋掉了。語音也只用裝置裡的聲音，不用會連網的雲端語音。
 
 ## 限制
 
 - 護照照片能不能用，由承辦單位決定。[外交部](https://www.boca.gov.tw/cp-16-4123-c2932-1.html)提醒手機自拍容易變形，也不接受合成照片，所以選「護照」時不能調白背景。
 - 尺寸只有台灣的 2 吋規格。
+- 用 Chrome 和 Safari 的核心測過完整流程；Firefox 和實體手機還沒測。
 - 語音用的是你裝置裡的中文聲音，每台聽起來不同；沒有的話請看畫面大字。
 - 領子歪、頭髮翹、衣服皺，鏡頭判斷不準，只會提醒。
 - 姿勢標準太嚴或太鬆，可以改 [`src/checks.ts`](src/checks.ts)；笑容在 [`src/smile.ts`](src/smile.ts)。

@@ -27,7 +27,13 @@ const isHandheld = matchMedia('(pointer: coarse)').matches
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 type Mode = 'general' | 'smile'
-interface Print { photo: HTMLCanvasElement; retouched: HTMLCanvasElement | null; warning: string | null }
+interface Print {
+  photo: HTMLCanvasElement
+  /** undefined until asked for; null when there was too little wall to work with. */
+  retouched?: HTMLCanvasElement | null
+  isCutOff: boolean
+  backgroundProblem: string | null
+}
 interface Shot { prints: Record<PhotoStyle, Print>; error: number; smileTip: string | null }
 interface Candid { frame: HTMLCanvasElement; error: number }
 
@@ -241,8 +247,8 @@ function develop(frame: HTMLCanvasElement): Shot | null {
   const smile = relaxedFace && judgeSmile(measurement, relaxedFace)
   const print = (crop: Rect): Print => ({
     photo: cropPhoto(frame, crop),
-    retouched: null,
-    warning: isCutOff(crop, frame) ? '照片邊緣被切到了，建議重拍' : backgroundWarning(background),
+    isCutOff: isCutOff(crop, frame),
+    backgroundProblem: backgroundWarning(background),
   })
   return {
     prints: { general: print(crops.general), passport: print(crops.passport) },
@@ -295,17 +301,25 @@ const wantsRetouch = () => whiteBackdrop.checked && selectedStyle() !== 'passpor
 
 function finishedPhoto(print: Print): HTMLCanvasElement {
   if (!wantsRetouch()) return print.photo
-  return (print.retouched ??= retouch(print.photo))
+  if (print.retouched === undefined) print.retouched = retouch(print.photo)
+  return print.retouched ?? print.photo
 }
 
-function retouch(photo: HTMLCanvasElement): HTMLCanvasElement {
+function warningFor(print: Print): string | null {
+  if (print.isCutOff) return '照片邊緣被切到了，建議重拍'
+  if (!wantsRetouch()) return print.backgroundProblem
+  return print.retouched ? null : '看得到的牆太少，沒辦法把背景調白'
+}
+
+function retouch(photo: HTMLCanvasElement): HTMLCanvasElement | null {
   const { width, height } = photo
   const person = vision.personMask(photo)
-  if (!person) return photo
+  const whitened = person && whitenBackdrop(photo.getContext('2d')!.getImageData(0, 0, width, height), person)
+  if (!whitened) return null
   const canvas = document.createElement('canvas')
   canvas.width = width
   canvas.height = height
-  canvas.getContext('2d')!.putImageData(whitenBackdrop(photo.getContext('2d')!.getImageData(0, 0, width, height), person), 0, 0)
+  canvas.getContext('2d')!.putImageData(whitened, 0, 0)
   return canvas
 }
 
@@ -323,7 +337,7 @@ function renderShots() {
     return button
   }))
   const smileNote = selectedShot!.smileTip && `這張的笑還可以更好：${selectedShot!.smileTip}`
-  byId('warning').textContent = (wantsRetouch() ? null : selectedPrint().warning) ?? smileNote ?? ''
+  byId('warning').textContent = warningFor(selectedPrint()) ?? smileNote ?? ''
 }
 
 async function download(canvas: HTMLCanvasElement, name: string) {
@@ -359,13 +373,12 @@ byId<HTMLButtonElement>('start').onclick = async (event) => {
   try {
     await openCamera()
     await preferIphone()
-    vision ??= await Vision.load(await models)
+    vision ??= await Vision.load(await models.catch(() => (models = startModelDownload())))
     navigator.wakeLock?.request('screen').catch(() => {})
     beginGrooming()
     startCoaching()
   } catch (error) {
     closeCamera()
-    models = models.catch(startModelDownload)
     byId('error').textContent = describeError(error)
   } finally {
     button.disabled = false

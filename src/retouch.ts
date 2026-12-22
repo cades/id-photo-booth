@@ -21,20 +21,18 @@ const FACE_LIFT = 0.36
 /**
  * Turns an uneven, tinted wall white and brightens the person slightly.
  * The wall is divided by its own estimated colour rather than replaced, so stray hairs keep their natural edges.
+ * Returns null when too little wall is visible to judge its colour.
  * person: how likely each pixel belongs to the person, 0 to 1.
  */
-export function whitenBackdrop({ data, width, height }: ImageData, person: Float32Array): ImageData {
+export function whitenBackdrop({ data, width, height }: ImageData, person: Float32Array): ImageData | null {
   const luminance = new Float32Array(width * height)
   for (let p = 0; p < luminance.length; p++) {
     luminance[p] = 0.2126 * SRGB_TO_LINEAR[data[p * 4]] + 0.7152 * SRGB_TO_LINEAR[data[p * 4 + 1]] + 0.0722 * SRGB_TO_LINEAR[data[p * 4 + 2]]
   }
   const matte = snapToEdges(luminance, person, width, height)
   const wall = fitWall(data, matte, width, height)
+  if (!wall) return null
   const result = new ImageData(width, height)
-  if (!wall) {
-    result.data.set(data)
-    return result
-  }
 
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {

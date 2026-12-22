@@ -28,7 +28,7 @@ function beigePortrait() {
 
 it('米色又明暗不均的牆變成純白', () => {
   const { photo, person, at } = beigePortrait()
-  const result = whitenBackdrop(photo, person)
+  const result = whitenBackdrop(photo, person)!
   for (const [x, y] of [[3, 3], [115, 3], [3, 145], [115, 145]]) {
     for (const channel of at(result, x, y)) expect(channel).toBeGreaterThanOrEqual(252)
   }
@@ -36,11 +36,10 @@ it('米色又明暗不均的牆變成純白', () => {
 
 it('黑西裝保持黑色', () => {
   const { photo, person, at } = beigePortrait()
-  for (const channel of at(whitenBackdrop(photo, person), 60, 120)) expect(channel).toBeLessThan(40)
+  for (const channel of at(whitenBackdrop(photo, person)!, 60, 120)) expect(channel).toBeLessThan(40)
 })
 
-it('整張都是人、找不到牆時原樣返回', () => {
+it('整張都是人、找不到牆時不處理', () => {
   const { photo } = beigePortrait()
-  const result = whitenBackdrop(photo, new Float32Array(photo.width * photo.height).fill(1))
-  expect([...result.data.slice(0, 3)]).toEqual([...photo.data.slice(0, 3)])
+  expect(whitenBackdrop(photo, new Float32Array(photo.width * photo.height).fill(1))).toBeNull()
 })
