@@ -351,7 +351,7 @@ async function download(canvas: HTMLCanvasElement, name: string) {
 function startModelDownload() {
   const progress = document.getElementById('progress')!
   const download = downloadModels((share) => {
-    progress.textContent = `正在準備，第一次要下載約 31 MB… ${Math.floor(share * 100)}%`
+    progress.textContent = `正在準備，第一次要下載約 33 MB… ${Math.floor(share * 100)}%`
   })
   download.then(() => { progress.textContent = '準備好了' }, () => { progress.textContent = '下載中斷了，按「開始」會再試一次' })
   return download
