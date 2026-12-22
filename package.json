@@ -16,7 +16,8 @@
     "postinstall": "node scripts/fetch-assets.mjs",
     "dev": "vite --open",
     "build": "tsc --noEmit && vite build",
-    "test": "vitest run"
+    "test": "vitest run",
+    "deploy": "npm run build && npx cf@1 deploy ./dist"
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "^1.5.0"
