@@ -3,6 +3,8 @@ import { runChecks, type CheckId, type Measurement } from './checks'
 import { Coach, type Observation } from './coach'
 import { headAngles, idPhotoCrop, shoulderTilt, type PhotoStyle } from './geometry'
 import { Grooming } from './grooming'
+import { SmileSession } from './smile-session'
+import { judgeSmile } from './smile'
 import { setJpegDensity } from './print'
 
 const perfect: Measurement = {
@@ -10,7 +12,8 @@ const perfect: Measurement = {
   crop: { x: 616, y: 97, width: 689, height: 886 },
   yaw: 0, pitch: 0, roll: 0, shoulderTilt: 0, blink: 0.1, gazeX: 0, gazeY: 0,
   jawOpen: 0, smile: 0.2, crookedSmile: 0, frown: 0.1, raisedBrows: 0, brightness: 170, leftRightLight: 1,
-  hiddenBrows: 0, clothesContrast: 200,
+  hiddenBrows: 0, clothesContrast: 200, backgroundProblem: null,
+  eyeSquint: 0.2, lipPress: 0, mouthStretch: 0,
 }
 const adviceFor = (change: Partial<Measurement>, passed = new Set<CheckId>()) =>
   runChecks({ ...perfect, ...change }, passed).filter((c) => !c.passed).map((c) => c.advice)
@@ -33,8 +36,8 @@ describe('姿勢檢查', () => {
     [{ leftRightLight: 1.8 }, '右臉太暗，讓光從正面照過來'],
   ])('%o', (change, advice) => expect(adviceFor(change)).toEqual([advice]))
   it('已經過關的項目允許多飄一點', () => {
-    expect(adviceFor({ yaw: 6 })).toHaveLength(1)
-    expect(adviceFor({ yaw: 6 }, new Set<CheckId>(['yaw']))).toEqual([])
+    expect(adviceFor({ yaw: 5 })).toHaveLength(1)
+    expect(adviceFor({ yaw: 5 }, new Set<CheckId>(['yaw']))).toEqual([])
   })
 })
 
@@ -117,6 +120,63 @@ describe('整理服裝儀容', () => {
     grooming.skip()
     expect(grooming.update(0, true, false).done).toBe(true)
   })
+})
+
+describe('引導笑容', () => {
+  const relaxed: Measurement = { ...perfect, smile: 0.05 }
+  const realSmile: Measurement = { ...relaxed, smile: 0.4, eyeSquint: 0.35 }
+
+  it.each<[string, Partial<Measurement>, string]>([
+    ['只有嘴巴在笑', { eyeSquint: 0.2 }, '眼睛還沒'],
+    ['抿嘴', { lipPress: 0.6 }, '抿太緊'],
+    ['嘴角往旁邊拉', { mouthStretch: 0.6 }, '往旁邊拉'],
+    ['一邊高一邊低', { crookedSmile: 0.4 }, '左邊嘴角比較高'],
+    ['笑太用力', { smile: 1 }, '有點用力'],
+  ])('%s 不算好看，而且說得出原因', (_, change, reason) => {
+    const verdict = judgeSmile({ ...realSmile, ...change }, relaxed)
+    expect(verdict.worst).toBeGreaterThan(1)
+    expect(verdict.tip).toContain(reason)
+  })
+  it('眼睛和嘴巴一起笑就達標', () => expect(judgeSmile(realSmile, relaxed).worst).toBeLessThanOrEqual(1))
+  it('天生嘴角一高一低的人不會被扣分', () => {
+    const crooked = { crookedSmile: 0.3 }
+    expect(judgeSmile({ ...realSmile, ...crooked }, { ...relaxed, ...crooked }).worst).toBeLessThanOrEqual(1)
+  })
+
+  function play(faceAfterTrigger: Measurement, skipped = new Set<CheckId>()) {
+    const session = new SmileSession()
+    const spoken: string[] = []
+    let [captures, speechEndsAt, triggered, now] = [0, 0, false, 0]
+    for (; now < 240_000; now += 33) {
+      const face = triggered ? faceAfterTrigger : relaxed
+      const observation: Observation = { kind: 'person', checks: runChecks(face, new Set()) }
+      const output = session.update(now, observation, face, now < speechEndsAt, skipped)
+      if (output.speak) {
+        spoken.push(output.speak)
+        speechEndsAt = now + output.speak.length * 180
+        triggered = /走進來|忍不住|慢慢收|還不錯/.test(output.speak)
+      }
+      if (output.capture) captures += 1
+      if (output.finished) return { spoken, captures, finished: true, now }
+    }
+    return { spoken, captures, finished: false, now }
+  }
+
+  it('第一次就笑得好看，拍一輪就結束，而且沒有倒數', () => {
+    const { finished, captures, spoken } = play(realSmile)
+    expect(finished).toBe(true)
+    expect(captures).toBeGreaterThanOrEqual(4)
+    expect(spoken.filter((line) => line.includes('走進來'))).toHaveLength(1)
+    expect(spoken).not.toContain('三')
+  })
+  it('笑僵時不收工，說出原因並換方法再試', () => {
+    const { finished, captures, spoken } = play({ ...realSmile, lipPress: 0.9 })
+    expect(finished).toBe(false)
+    expect(captures).toBe(0)
+    expect(spoken.some((line) => line.includes('抿太緊'))).toBe(true)
+    expect(spoken.some((line) => line.includes('最誇張'))).toBe(true)
+  })
+  it('姿勢歪掉時不拍', () => expect(play({ ...realSmile, yaw: 12 }).captures).toBe(0))
 })
 
 it('在 JPEG 檔頭寫入列印解析度', () => {

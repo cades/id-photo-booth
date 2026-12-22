@@ -2,6 +2,7 @@ import {
   FaceLandmarker, FilesetResolver, ImageSegmenter, PoseLandmarker,
   type FaceLandmarkerResult, type NormalizedLandmark,
 } from '@mediapipe/tasks-vision'
+import { backgroundWarning } from './background'
 import type { Measurement } from './checks'
 import { headAngles, idPhotoCrop, shoulderTilt, TYPICAL_CROWN_RATIO, type PhotoStyle, type Point, type Rect } from './geometry'
 
@@ -14,7 +15,7 @@ const SMALL_WIDTH = 480
 
 export interface Background { brightness: number; unevenness: number; tint: number }
 
-type Attire = Pick<Measurement, 'hiddenBrows' | 'clothesContrast'>
+type Attire = Pick<Measurement, 'hiddenBrows' | 'clothesContrast' | 'backgroundProblem'>
 
 export interface Analysis {
   faceCount: number
@@ -33,7 +34,7 @@ const luma = (r: number, g: number, b: number) => 0.2126 * r + 0.7152 * g + 0.07
 
 export class Vision {
   private crownRatio = TYPICAL_CROWN_RATIO
-  private attire: Attire = { hiddenBrows: 0, clothesContrast: null }
+  private attire: Attire = { hiddenBrows: 0, clothesContrast: null, backgroundProblem: null }
   private lastTimestamp = 0
   private small = document.createElement('canvas')
   private smallContext = this.small.getContext('2d', { willReadFrequently: true })!
@@ -91,11 +92,13 @@ export class Vision {
       passport: this.cropFor('passport', frame, landmarks),
     }
     const scale = width / sizeOf(frame).width
+    const background = measureBackground(pixels, categories, width, height, crops.general, scale)
     this.attire = {
+      backgroundProblem: backgroundWarning(background),
       hiddenBrows: hiddenBrowShare(categories, width, height, landmarks),
       clothesContrast: clothesContrast(pixels, categories),
     }
-    return { crops, background: measureBackground(pixels, categories, width, height, crops.general, scale) }
+    return { crops, background }
   }
 
   private nextTimestamp(): number {
@@ -140,6 +143,9 @@ export class Vision {
       jawOpen: shapes.jawOpen,
       smile: (shapes.mouthSmileLeft + shapes.mouthSmileRight) / 2,
       crookedSmile: shapes.mouthSmileLeft - shapes.mouthSmileRight,
+      eyeSquint: (shapes.eyeSquintLeft + shapes.eyeSquintRight) / 2,
+      lipPress: (shapes.mouthPressLeft + shapes.mouthPressRight) / 2,
+      mouthStretch: (shapes.mouthStretchLeft + shapes.mouthStretchRight) / 2,
       frown: (shapes.browDownLeft + shapes.browDownRight) / 2,
       raisedBrows: Math.max(shapes.browInnerUp, (shapes.browOuterUpLeft + shapes.browOuterUpRight) / 2),
       brightness: (left + right) / 2,

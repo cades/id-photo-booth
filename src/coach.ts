@@ -35,6 +35,13 @@ export class Coach {
     return this.continueCountdown(now, null)
   }
 
+  /** Corrects problems without starting the countdown. */
+  settle(now: number, observation: Observation, speechBusy: boolean, skipped: ReadonlySet<CheckId>) {
+    const problem = this.currentProblem(now, observation, skipped)
+    if (problem) return { ready: false, ...this.advise(now, problem, speechBusy) }
+    return { ready: this.failingSince.size === 0 && !speechBusy, message: '', speak: null, shoot: false }
+  }
+
   private currentProblem(now: number, observation: Observation, skipped: ReadonlySet<CheckId>): string | null {
     const failing = new Map<string, string>()
     if (observation.kind === 'nobody') failing.set('nobody', '看不到你的臉，請站到鏡頭前面')

@@ -1,13 +1,16 @@
 import { backgroundWarning } from './background'
-import { CHECK_LABELS, runChecks, totalError, type CheckId, type Measurement } from './checks'
+import { CHECK_LABELS, EXPRESSION_CHECKS, runChecks, totalError, type CheckId, type Measurement } from './checks'
 import { Coach, type Observation } from './coach'
 import type { PhotoStyle, Rect } from './geometry'
 import { Grooming } from './grooming'
 import { cropPhoto, layoutSheet, toJpeg } from './print'
+import { judgeSmile } from './smile'
+import { SmileSession } from './smile-session'
 import { smooth } from './smoothing'
 import { Vision, type Analysis } from './vision'
 import { isSpeaking, shutterSound, speak } from './voice'
 
+const MAX_SHOTS = 6
 const BURST_COUNT = 5
 const BURST_INTERVAL_MS = 250
 const BACKGROUND_INTERVAL_MS = 800
@@ -21,12 +24,15 @@ const cameraSelect = byId<HTMLSelectElement>('camera')
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 interface Print { photo: HTMLCanvasElement; warning: string | null }
-interface Shot { prints: Record<PhotoStyle, Print>; error: number }
+interface Shot { prints: Record<PhotoStyle, Print>; error: number; smileTip: string | null }
+interface Candid { frame: HTMLCanvasElement; error: number }
 
 let vision: Vision
 let audio: AudioContext
 let coach = new Coach()
 let grooming: Grooming | null = null
+let smileSession = new SmileSession()
+let candids: Candid[] = []
 let smoothed: Measurement | null = null
 let passed = new Set<CheckId>()
 const skipped = new Set<CheckId>()
@@ -97,7 +103,8 @@ function observe(analysis: Analysis): Observation {
 function renderChecks(observation: Observation) {
   for (const [id, button] of checkButtons) {
     const check = observation.kind === 'person' ? observation.checks.find((c) => c.id === id) : undefined
-    button.dataset.state = skipped.has(id) ? 'skipped' : !check ? 'waiting' : check.passed ? 'passed' : 'failed'
+    const judgedLater = !skipped.has('smile') && EXPRESSION_CHECKS.has(id)
+    button.dataset.state = skipped.has(id) ? 'skipped' : !check || judgedLater ? 'waiting' : check.passed ? 'passed' : 'failed'
   }
 }
 
@@ -149,10 +156,35 @@ function tick() {
     endGrooming()
   }
 
+  if (!skipped.has('smile')) {
+    leadSmile(now, observation, analysis.measurement)
+    return
+  }
+
   const output = coach.update(now, observation, isSpeaking(), skipped)
   byId('message').textContent = output.message
   if (output.speak) speak(output.speak)
   if (output.shoot) void shootBurst()
+}
+
+function leadSmile(now: number, observation: Observation, face: Measurement | null) {
+  const output = smileSession.update(now, observation, face, isSpeaking(), skipped)
+  byId('message').textContent = output.message
+  if (output.speak) speak(output.speak)
+  if (output.capture && face) keepCandid(face)
+  if (output.finished) void finishCandids()
+}
+
+function keepCandid(face: Measurement) {
+  const { total } = judgeSmile(face, smileSession.relaxedFace!)
+  if (candids.length === MAX_SHOTS && total >= candids[MAX_SHOTS - 1].error) return
+  candids = [...candids, { frame: grabFrame(), error: total }].sort((a, b) => a.error - b.error).slice(0, MAX_SHOTS)
+}
+
+async function finishCandids() {
+  running = false
+  shutterSound(audio)
+  await developAndShow(candids.map(({ frame }) => frame))
 }
 
 function beginGrooming() {
@@ -167,6 +199,8 @@ function endGrooming() {
 
 function startCoaching() {
   coach = new Coach()
+  smileSession = new SmileSession()
+  candids = []
   smoothed = null
   passed.clear()
   running = true
@@ -187,13 +221,16 @@ function develop(frame: HTMLCanvasElement): Shot | null {
   const { measurement } = vision.analyze(frame)
   if (!inspected || !measurement) return null
   const { crops, background } = inspected
+  const relaxedFace = skipped.has('smile') ? null : smileSession.relaxedFace
+  const smile = relaxedFace && judgeSmile(measurement, relaxedFace)
   const print = (crop: Rect): Print => ({
     photo: cropPhoto(frame, crop),
     warning: isCutOff(crop, frame) ? '照片邊緣被切到了，建議重拍' : backgroundWarning(background),
   })
   return {
     prints: { general: print(crops.general), passport: print(crops.passport) },
-    error: totalError(measurement) + (isCutOff(crops.general, frame) ? 100 : 0),
+    error: (smile ? totalError(measurement, EXPRESSION_CHECKS) + smile.total : totalError(measurement)) + (isCutOff(crops.general, frame) ? 100 : 0),
+    smileTip: smile && smile.worst > 1 ? smile.tip : null,
   }
 }
 
@@ -210,6 +247,10 @@ async function shootBurst() {
     byId('flash').animate([{ opacity: 0.8 }, { opacity: 0 }], 180)
     await wait(BURST_INTERVAL_MS)
   }
+  await developAndShow(frames)
+}
+
+async function developAndShow(frames: HTMLCanvasElement[]) {
   byId('message').textContent = '處理中'
   await wait(50)
   const developed = frames.map(develop).filter((shot) => shot !== null).sort((a, b) => a.error - b.error)
@@ -244,7 +285,8 @@ function renderShots() {
     }
     return button
   }))
-  byId('warning').textContent = selectedPrint().warning ?? ''
+  const smileNote = selectedShot!.smileTip && `這張的笑還可以更好：${selectedShot!.smileTip}`
+  byId('warning').textContent = selectedPrint().warning ?? smileNote ?? ''
 }
 
 async function download(canvas: HTMLCanvasElement, name: string) {
