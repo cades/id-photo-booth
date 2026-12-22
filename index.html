@@ -17,6 +17,11 @@
         <li>穿深色、有領子的衣服，才不會跟白牆混在一起。</li>
         <li>把 Mac 的聲音打開。</li>
       </ol>
+      <fieldset>
+        <legend>要拍哪一種</legend>
+        <label><input type="radio" name="mode" value="general" checked /> 一般模式：表情自然就好，站好就倒數拍照</label>
+        <label><input type="radio" name="mode" value="smile" /> 要求笑容：一步一步帶你笑，笑得自然才收</label>
+      </fieldset>
       <button id="start" class="primary">開始</button>
       <p id="error" role="alert"></p>
     </main>
@@ -53,6 +58,7 @@
         <button id="save-photo" class="primary">存 2 吋照片</button>
         <button id="save-sheet" class="primary">存 4×6 吋排版（8 張）</button>
         <button id="retake">重拍</button>
+        <button id="change-mode">換模式</button>
       </div>
     </main>
     <script type="module" src="/src/main.ts"></script>

@@ -46,7 +46,6 @@ interface Rule {
 /** Someone hovering at the limit would flip between pass and fail, so a passed check is allowed to drift further. */
 const PASSED_LIMIT = 1.35
 const CROP_TO_FRAME = { ideal: 0.82, tolerance: 0.1 }
-const SMILE = { ideal: 0.25, tooLittle: 0.22, tooMuch: 0.35 }
 const MIN_CLOTHES_CONTRAST = 45
 const offCentre = (start: number, length: number, frame: number) => (start + length / 2) / frame - 0.5
 
@@ -127,9 +126,9 @@ const RULES: Rule[] = [
   },
   // Smiling also lowers the brows, so the smile has to be settled before judging a frown.
   {
-    id: 'smile', label: '微微的笑',
-    error: (m) => (m.smile - SMILE.ideal) / (m.smile > SMILE.ideal ? SMILE.tooMuch : SMILE.tooLittle),
-    advice: (e) => (e > 0 ? '笑容收一點，輕輕的就好' : '嘴角微微往上，想一件開心的事'),
+    id: 'smile', label: '表情自然',
+    error: (m) => m.smile / 0.6,
+    advice: () => '笑容收一點，輕輕的就好',
   },
   {
     id: 'frown', label: '眉頭放鬆',

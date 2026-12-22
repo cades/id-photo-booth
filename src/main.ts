@@ -23,6 +23,7 @@ const overlay = byId<HTMLCanvasElement>('overlay')
 const cameraSelect = byId<HTMLSelectElement>('camera')
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
+type Mode = 'general' | 'smile'
 interface Print { photo: HTMLCanvasElement; warning: string | null }
 interface Shot { prints: Record<PhotoStyle, Print>; error: number; smileTip: string | null }
 interface Candid { frame: HTMLCanvasElement; error: number }
@@ -41,6 +42,8 @@ let lastVideoTime = -1
 let lastBackgroundAt = 0
 let shots: Shot[] = []
 let selectedShot: Shot | null = null
+
+const mode = () => document.querySelector<HTMLInputElement>('input[name=mode]:checked')!.value as Mode
 
 const showScreen = (name: 'welcome' | 'studio' | 'result') => { document.body.dataset.screen = name }
 
@@ -103,7 +106,7 @@ function observe(analysis: Analysis): Observation {
 function renderChecks(observation: Observation) {
   for (const [id, button] of checkButtons) {
     const check = observation.kind === 'person' ? observation.checks.find((c) => c.id === id) : undefined
-    const judgedLater = !skipped.has('smile') && EXPRESSION_CHECKS.has(id)
+    const judgedLater = mode() === 'smile' && EXPRESSION_CHECKS.has(id)
     button.dataset.state = skipped.has(id) ? 'skipped' : !check || judgedLater ? 'waiting' : check.passed ? 'passed' : 'failed'
   }
 }
@@ -156,7 +159,7 @@ function tick() {
     endGrooming()
   }
 
-  if (!skipped.has('smile')) {
+  if (mode() === 'smile') {
     leadSmile(now, observation, analysis.measurement)
     return
   }
@@ -221,7 +224,7 @@ function develop(frame: HTMLCanvasElement): Shot | null {
   const { measurement } = vision.analyze(frame)
   if (!inspected || !measurement) return null
   const { crops, background } = inspected
-  const relaxedFace = skipped.has('smile') ? null : smileSession.relaxedFace
+  const relaxedFace = mode() === 'smile' ? smileSession.relaxedFace : null
   const smile = relaxedFace && judgeSmile(measurement, relaxedFace)
   const print = (crop: Rect): Print => ({
     photo: cropPhoto(frame, crop),
@@ -330,6 +333,7 @@ cameraSelect.onchange = () => openCamera(cameraSelect.value).catch((error) => {
 byId('shoot').onclick = () => { if (running) void shootBurst() }
 byId('skip-grooming').onclick = () => grooming?.skip()
 byId('retake').onclick = startCoaching
+byId('change-mode').onclick = () => showScreen('welcome')
 byId('save-photo').onclick = () => download(selectedPrint().photo, `證件照-${STYLE_NAMES[selectedStyle()]}-2吋.jpg`)
 byId('save-sheet').onclick = () => download(layoutSheet(selectedPrint().photo), `證件照-${STYLE_NAMES[selectedStyle()]}-4x6排版.jpg`)
 byId('styles').onchange = renderShots

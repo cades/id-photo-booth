@@ -20,6 +20,7 @@ const adviceFor = (change: Partial<Measurement>, passed = new Set<CheckId>()) =>
 
 describe('姿勢檢查', () => {
   it('完美姿勢沒有任何建議', () => expect(adviceFor({})).toEqual([]))
+  it('一般模式不要求笑', () => expect(adviceFor({ smile: 0 })).toEqual([]))
   it.each<[Partial<Measurement>, string]>([
     [{ pitch: 10 }, '下巴收一點'],
     [{ pitch: -10 }, '下巴抬高一點'],
@@ -27,7 +28,6 @@ describe('姿勢檢查', () => {
     [{ shoulderTilt: 4 }, '右肩放低一點'],
     [{ shoulderTilt: -4 }, '左肩放低一點'],
     [{ shoulderTilt: null }, '看不到肩膀，往後退一點'],
-    [{ smile: 0 }, '嘴角微微往上，想一件開心的事'],
     [{ smile: 0.9 }, '笑容收一點，輕輕的就好'],
     [{ frown: 0.8 }, '眉頭放鬆，不要皺眉'],
     [{ crop: { x: 1100, y: 97, width: 689, height: 886 } }, '往你的右邊移一點'],
