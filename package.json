@@ -1,5 +1,15 @@
 {
   "name": "id-photo-booth",
+  "version": "1.0.0",
+  "description": "A voice-coached ID photo booth that runs entirely in your browser.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cades/id-photo-booth.git"
+  },
+  "engines": {
+    "node": ">=22"
+  },
   "private": true,
   "type": "module",
   "scripts": {

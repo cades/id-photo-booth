@@ -47,26 +47,28 @@ interface Rule {
 const PASSED_LIMIT = 1.35
 const CROP_TO_FRAME = { ideal: 0.82, tolerance: 0.1 }
 const MIN_CLOTHES_CONTRAST = 45
+/** How far the crop may drift before it is cut off. */
+const slackAround = (length: number, frame: number) => Math.max((1 - length / frame) / 2, 0.02) / PASSED_LIMIT
 const offCentre = (start: number, length: number, frame: number) => (start + length / 2) / frame - 0.5
 
 /** Ordered: moving the body or the lamp undoes finer adjustments, so those come first. */
 const RULES: Rule[] = [
   {
     id: 'distance', label: '距離',
-    error: (m) => (m.crop.height / m.frame.height - CROP_TO_FRAME.ideal) / CROP_TO_FRAME.tolerance,
+    error: (m) => {
+      const fill = Math.max(m.crop.height / m.frame.height, m.crop.width / m.frame.width)
+      return (fill - CROP_TO_FRAME.ideal) / CROP_TO_FRAME.tolerance
+    },
     advice: (e) => (e > 0 ? '往後退一點' : '靠近一點'),
   },
   {
     id: 'horizontal', label: '左右位置',
-    error: (m) => offCentre(m.crop.x, m.crop.width, m.frame.width) / 0.1,
+    error: (m) => offCentre(m.crop.x, m.crop.width, m.frame.width) / Math.min(0.1, slackAround(m.crop.width, m.frame.width)),
     advice: (e) => (e > 0 ? '往你的右邊移一點' : '往你的左邊移一點'),
   },
   {
     id: 'vertical', label: '高低位置',
-    error: (m) => {
-      const slack = Math.max((1 - m.crop.height / m.frame.height) / 2, 0.02) / PASSED_LIMIT
-      return offCentre(m.crop.y, m.crop.height, m.frame.height) / slack
-    },
+    error: (m) => offCentre(m.crop.y, m.crop.height, m.frame.height) / slackAround(m.crop.height, m.frame.height),
     advice: (e) => (e > 0 ? '你太低了，坐高一點，或把鏡頭調低' : '你太高了，坐低一點，或把鏡頭調高'),
   },
   {

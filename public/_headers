@@ -1,0 +1,8 @@
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Permissions-Policy: camera=(self), microphone=(), geolocation=()
+/models/*
+  Cache-Control: public, max-age=604800
+/wasm/*
+  Cache-Control: public, max-age=604800
