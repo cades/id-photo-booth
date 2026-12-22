@@ -1,13 +1,15 @@
 import type { Measurement } from './checks'
 
 const NEW_SAMPLE_WEIGHT = 0.35
-const mix = (previous: number, next: number) => previous + (next - previous) * NEW_SAMPLE_WEIGHT
+/** Shoulder landmarks jitter by a few degrees even when the person is perfectly still. */
+const NEW_SHOULDER_SAMPLE_WEIGHT = 0.1
+const mix = (previous: number, next: number, weight = NEW_SAMPLE_WEIGHT) => previous + (next - previous) * weight
 
 export function smooth(previous: Measurement | null, next: Measurement): Measurement {
   if (!previous || previous.frame.width !== next.frame.width || previous.frame.height !== next.frame.height) return next
   const tilt = next.shoulderTilt === null || previous.shoulderTilt === null
     ? next.shoulderTilt
-    : mix(previous.shoulderTilt, next.shoulderTilt)
+    : mix(previous.shoulderTilt, next.shoulderTilt, NEW_SHOULDER_SAMPLE_WEIGHT)
   return {
     frame: next.frame,
     hiddenBrows: next.hiddenBrows,

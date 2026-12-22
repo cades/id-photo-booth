@@ -49,6 +49,10 @@ aside select { width: 100%; }
 #checks [data-state='skipped']::before { content: '–'; }
 .hint { font-size: 0.85rem; color: var(--muted); margin: 0; }
 
+#styles { border: 0; padding: 0; margin: 0 0 1.5rem; }
+#styles legend { color: var(--muted); }
+#styles label { display: block; cursor: pointer; }
+#styles input { accent-color: var(--accent); }
 #shots { display: flex; flex-wrap: wrap; gap: 1rem; }
 #shots button { padding: 0; border: 4px solid transparent; border-radius: 6px; line-height: 0; overflow: hidden; }
 #shots button[aria-pressed='true'] { border-color: var(--accent); }

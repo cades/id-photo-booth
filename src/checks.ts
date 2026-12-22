@@ -2,6 +2,7 @@ import type { Rect, Size } from './geometry'
 
 export interface Measurement {
   frame: Size
+  /** The looser general crop, so that every photo style fits in the frame. */
   crop: Rect
   yaw: number
   pitch: number
@@ -37,7 +38,9 @@ interface Rule {
   advice: (error: number) => string
 }
 
-const CROP_TO_FRAME = { ideal: 0.75, tolerance: 0.17 }
+/** Someone hovering at the limit would flip between pass and fail, so a passed check is allowed to drift further. */
+const PASSED_LIMIT = 1.35
+const CROP_TO_FRAME = { ideal: 0.82, tolerance: 0.1 }
 const SMILE = { ideal: 0.25, tooLittle: 0.22, tooMuch: 0.35 }
 const MIN_CLOTHES_CONTRAST = 45
 const offCentre = (start: number, length: number, frame: number) => (start + length / 2) / frame - 0.5
@@ -57,7 +60,7 @@ const RULES: Rule[] = [
   {
     id: 'vertical', label: '高低位置',
     error: (m) => {
-      const slack = Math.max((1 - m.crop.height / m.frame.height) / 2, 0.02)
+      const slack = Math.max((1 - m.crop.height / m.frame.height) / 2, 0.02) / PASSED_LIMIT
       return offCentre(m.crop.y, m.crop.height, m.frame.height) / slack
     },
     advice: (e) => (e > 0 ? '你太低了，坐高一點，或把鏡頭調低' : '你太高了，坐低一點，或把鏡頭調高'),
@@ -89,7 +92,7 @@ const RULES: Rule[] = [
   },
   {
     id: 'shoulders', label: '肩膀水平',
-    error: (m) => (m.shoulderTilt ?? 0) / 2.5,
+    error: (m) => (m.shoulderTilt ?? 0) / 3,
     advice: (e) => (e > 0 ? '右肩放低一點' : '左肩放低一點'),
   },
   {
@@ -148,9 +151,6 @@ const RULES: Rule[] = [
 export const CHECK_LABELS = RULES.map(({ id, label }) => ({ id, label }))
 
 export interface CheckResult { id: CheckId; passed: boolean; advice: string }
-
-/** Someone hovering at the limit would flip between pass and fail, so a passed check is allowed to drift further. */
-const PASSED_LIMIT = 1.35
 
 export function runChecks(m: Measurement, previouslyPassed: ReadonlySet<CheckId>): CheckResult[] {
   return RULES.map(({ id, error, advice }) => {

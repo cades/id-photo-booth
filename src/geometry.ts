@@ -3,19 +3,25 @@ export interface Rect { x: number; y: number; width: number; height: number }
 export interface Size { width: number; height: number }
 
 export const PHOTO_CM = { width: 3.5, height: 4.5 }
-const HEAD_CM = 3.4
-const TOP_MARGIN_CM = 0.45
+
+/** Passports require 3.2 to 3.6 cm from crown to chin, which leaves little room for shoulders; other uses do not. */
+const FRAMING = {
+  general: { headCm: 2.3, topMarginCm: 0.45 },
+  passport: { headCm: 3.3, topMarginCm: 0.3 },
+}
+export type PhotoStyle = keyof typeof FRAMING
 
 export const TYPICAL_CROWN_RATIO = 1.35
 
 /** crownRatio: chin-to-crown distance divided by chin-to-forehead-landmark distance. */
-export function idPhotoCrop(forehead: Point, chin: Point, centerX: number, crownRatio: number): Rect {
+export function idPhotoCrop(style: PhotoStyle, forehead: Point, chin: Point, centerX: number, crownRatio: number): Rect {
+  const { headCm, topMarginCm } = FRAMING[style]
   const headHeight = (chin.y - forehead.y) * crownRatio
-  const pixelsPerCm = headHeight / HEAD_CM
+  const pixelsPerCm = headHeight / headCm
   const width = PHOTO_CM.width * pixelsPerCm
   return {
     x: centerX - width / 2,
-    y: chin.y - headHeight - TOP_MARGIN_CM * pixelsPerCm,
+    y: chin.y - headHeight - topMarginCm * pixelsPerCm,
     width,
     height: PHOTO_CM.height * pixelsPerCm,
   }

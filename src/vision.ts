@@ -3,7 +3,7 @@ import {
   type FaceLandmarkerResult, type NormalizedLandmark,
 } from '@mediapipe/tasks-vision'
 import type { Measurement } from './checks'
-import { headAngles, idPhotoCrop, shoulderTilt, TYPICAL_CROWN_RATIO, type Point, type Rect } from './geometry'
+import { headAngles, idPhotoCrop, shoulderTilt, TYPICAL_CROWN_RATIO, type PhotoStyle, type Point, type Rect } from './geometry'
 
 const FACE = { forehead: 10, chin: 152, rightCheek: 50, leftCheek: 280, rightEdge: 234, leftEdge: 454 }
 const POSE = { leftShoulder: 11, rightShoulder: 12 }
@@ -69,7 +69,7 @@ export class Vision {
   }
 
   /** Slower pass: finds the real top of the hair, which face landmarks do not cover, and inspects attire and wall. */
-  inspectHeadAndBackground(frame: Frame): { crop: Rect; background: Background } | null {
+  inspectHeadAndBackground(frame: Frame): { crops: Record<PhotoStyle, Rect>; background: Background } | null {
     const landmarks = this.face.detectForVideo(frame, this.nextTimestamp()).faceLandmarks[0]
     if (!landmarks) return null
     const pixels = this.shrink(frame)
@@ -86,13 +86,16 @@ export class Vision {
       const chinY = landmarks[FACE.chin].y
       this.crownRatio = (chinY - crownY / height) / (chinY - landmarks[FACE.forehead].y)
     }
-    const crop = this.cropFor(frame, landmarks)
+    const crops = {
+      general: this.cropFor('general', frame, landmarks),
+      passport: this.cropFor('passport', frame, landmarks),
+    }
     const scale = width / sizeOf(frame).width
     this.attire = {
       hiddenBrows: hiddenBrowShare(categories, width, height, landmarks),
       clothesContrast: clothesContrast(pixels, categories),
     }
-    return { crop, background: measureBackground(pixels, categories, width, height, crop, scale) }
+    return { crops, background: measureBackground(pixels, categories, width, height, crops.general, scale) }
   }
 
   private nextTimestamp(): number {
@@ -100,11 +103,11 @@ export class Vision {
     return this.lastTimestamp
   }
 
-  private cropFor(frame: Frame, landmarks: NormalizedLandmark[]): Rect {
+  private cropFor(style: PhotoStyle, frame: Frame, landmarks: NormalizedLandmark[]): Rect {
     const { width, height } = sizeOf(frame)
     const at = (index: number) => ({ x: landmarks[index].x * width, y: landmarks[index].y * height })
     const centerX = (at(FACE.leftEdge).x + at(FACE.rightEdge).x) / 2
-    return idPhotoCrop(at(FACE.forehead), at(FACE.chin), centerX, this.crownRatio)
+    return idPhotoCrop(style, at(FACE.forehead), at(FACE.chin), centerX, this.crownRatio)
   }
 
   private findShoulders(frame: Frame) {
@@ -128,7 +131,7 @@ export class Vision {
     const [left, right] = [cheekLight(FACE.leftCheek), cheekLight(FACE.rightCheek)]
     return {
       frame: sizeOf(frame),
-      crop: this.cropFor(frame, landmarks),
+      crop: this.cropFor('general', frame, landmarks),
       ...headAngles(faces.facialTransformationMatrixes[0].data),
       shoulderTilt: shoulders && shoulderTilt(shoulders.left, shoulders.right),
       blink: Math.max(shapes.eyeBlinkLeft, shapes.eyeBlinkRight),

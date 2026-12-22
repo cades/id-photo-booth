@@ -1,7 +1,7 @@
 import { backgroundWarning } from './background'
 import { CHECK_LABELS, runChecks, totalError, type CheckId, type Measurement } from './checks'
 import { Coach, type Observation } from './coach'
-import type { Rect } from './geometry'
+import type { PhotoStyle, Rect } from './geometry'
 import { Grooming } from './grooming'
 import { cropPhoto, layoutSheet, toJpeg } from './print'
 import { smooth } from './smoothing'
@@ -12,13 +12,16 @@ const BURST_COUNT = 5
 const BURST_INTERVAL_MS = 250
 const BACKGROUND_INTERVAL_MS = 800
 
+const STYLE_NAMES: Record<PhotoStyle, string> = { general: '一般', passport: '護照' }
+
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 const video = byId<HTMLVideoElement>('video')
 const overlay = byId<HTMLCanvasElement>('overlay')
 const cameraSelect = byId<HTMLSelectElement>('camera')
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
-interface Shot { photo: HTMLCanvasElement; error: number; warning: string | null }
+interface Print { photo: HTMLCanvasElement; warning: string | null }
+interface Shot { prints: Record<PhotoStyle, Print>; error: number }
 
 let vision: Vision
 let audio: AudioContext
@@ -30,6 +33,7 @@ const skipped = new Set<CheckId>()
 let running = false
 let lastVideoTime = -1
 let lastBackgroundAt = 0
+let shots: Shot[] = []
 let selectedShot: Shot | null = null
 
 const showScreen = (name: 'welcome' | 'studio' | 'result') => { document.body.dataset.screen = name }
@@ -182,14 +186,19 @@ function develop(frame: HTMLCanvasElement): Shot | null {
   const inspected = vision.inspectHeadAndBackground(frame)
   const { measurement } = vision.analyze(frame)
   if (!inspected || !measurement) return null
-  const { crop, background } = inspected
-  const cutOff = crop.x < 0 || crop.y < 0 || crop.x + crop.width > frame.width || crop.y + crop.height > frame.height
-  return {
+  const { crops, background } = inspected
+  const print = (crop: Rect): Print => ({
     photo: cropPhoto(frame, crop),
-    error: totalError(measurement) + (cutOff ? 100 : 0),
-    warning: cutOff ? '照片邊緣被切到了，建議重拍' : backgroundWarning(background),
+    warning: isCutOff(crop, frame) ? '照片邊緣被切到了，建議重拍' : backgroundWarning(background),
+  })
+  return {
+    prints: { general: print(crops.general), passport: print(crops.passport) },
+    error: totalError(measurement) + (isCutOff(crops.general, frame) ? 100 : 0),
   }
 }
+
+const isCutOff = (crop: Rect, frame: HTMLCanvasElement) =>
+  crop.x < 0 || crop.y < 0 || crop.x + crop.width > frame.width || crop.y + crop.height > frame.height
 
 async function shootBurst() {
   running = false
@@ -203,31 +212,39 @@ async function shootBurst() {
   }
   byId('message').textContent = '處理中'
   await wait(50)
-  const shots = frames.map(develop).filter((shot) => shot !== null).sort((a, b) => a.error - b.error)
-  if (shots.length === 0) {
+  const developed = frames.map(develop).filter((shot) => shot !== null).sort((a, b) => a.error - b.error)
+  if (developed.length === 0) {
     speak('沒拍到臉，再來一次')
     startCoaching()
     return
   }
   speak('拍好了，來挑一張')
-  showShots(shots)
+  showShots(developed)
 }
 
-function showShots(shots: Shot[]) {
-  const buttons = shots.map((shot, index) => {
+function showShots(newShots: Shot[]) {
+  shots = newShots
+  selectedShot = shots[0]
+  renderShots()
+  showScreen('result')
+}
+
+const selectedStyle = () => document.querySelector<HTMLInputElement>('input[name=style]:checked')!.value as PhotoStyle
+const selectedPrint = () => selectedShot!.prints[selectedStyle()]
+
+function renderShots() {
+  byId('shots').replaceChildren(...shots.map((shot, index) => {
     const button = document.createElement('button')
     button.setAttribute('aria-label', `第 ${index + 1} 張`)
-    button.append(shot.photo)
+    button.setAttribute('aria-pressed', String(shot === selectedShot))
+    button.append(shot.prints[selectedStyle()].photo)
     button.onclick = () => {
       selectedShot = shot
-      buttons.forEach((b) => b.setAttribute('aria-pressed', String(b === button)))
-      byId('warning').textContent = shot.warning ?? ''
+      renderShots()
     }
     return button
-  })
-  byId('shots').replaceChildren(...buttons)
-  buttons[0].click()
-  showScreen('result')
+  }))
+  byId('warning').textContent = selectedPrint().warning ?? ''
 }
 
 async function download(canvas: HTMLCanvasElement, name: string) {
@@ -271,8 +288,9 @@ cameraSelect.onchange = () => openCamera(cameraSelect.value).catch((error) => {
 byId('shoot').onclick = () => { if (running) void shootBurst() }
 byId('skip-grooming').onclick = () => grooming?.skip()
 byId('retake').onclick = startCoaching
-byId('save-photo').onclick = () => selectedShot && download(selectedShot.photo, '證件照-2吋.jpg')
-byId('save-sheet').onclick = () => selectedShot && download(layoutSheet(selectedShot.photo), '證件照-4x6排版.jpg')
+byId('save-photo').onclick = () => download(selectedPrint().photo, `證件照-${STYLE_NAMES[selectedStyle()]}-2吋.jpg`)
+byId('save-sheet').onclick = () => download(layoutSheet(selectedPrint().photo), `證件照-${STYLE_NAMES[selectedStyle()]}-4x6排版.jpg`)
+byId('styles').onchange = renderShots
 video.classList.add('mirrored')
 overlay.classList.add('mirrored')
 speechSynthesis.getVoices()
