@@ -1,0 +1,150 @@
+import type { Rect, Size } from './geometry'
+
+export interface Measurement {
+  frame: Size
+  crop: Rect
+  yaw: number
+  pitch: number
+  roll: number
+  shoulderTilt: number | null
+  blink: number
+  gazeX: number
+  gazeY: number
+  jawOpen: number
+  smile: number
+  /** Positive: the person's left mouth corner is pulled higher. */
+  crookedSmile: number
+  frown: number
+  raisedBrows: number
+  brightness: number
+  /** Cheek brightness, person's left divided by right. */
+  leftRightLight: number
+}
+
+export type CheckId =
+  | 'distance' | 'horizontal' | 'vertical' | 'brightness' | 'evenLight'
+  | 'shouldersVisible' | 'shoulders' | 'roll' | 'yaw' | 'pitch' | 'mouth' | 'frown' | 'raisedBrows' | 'crookedSmile' | 'smile' | 'eyes' | 'gaze'
+
+interface Rule {
+  id: CheckId
+  label: string
+  /** 0 is perfect; beyond ±1 needs correcting. */
+  error: (m: Measurement) => number
+  advice: (error: number) => string
+}
+
+const CROP_TO_FRAME = { ideal: 0.75, tolerance: 0.17 }
+const SMILE = { ideal: 0.25, tooLittle: 0.22, tooMuch: 0.35 }
+const offCentre = (start: number, length: number, frame: number) => (start + length / 2) / frame - 0.5
+
+/** Ordered: moving the body or the lamp undoes finer adjustments, so those come first. */
+const RULES: Rule[] = [
+  {
+    id: 'distance', label: '距離',
+    error: (m) => (m.crop.height / m.frame.height - CROP_TO_FRAME.ideal) / CROP_TO_FRAME.tolerance,
+    advice: (e) => (e > 0 ? '往後退一點' : '靠近一點'),
+  },
+  {
+    id: 'horizontal', label: '左右位置',
+    error: (m) => offCentre(m.crop.x, m.crop.width, m.frame.width) / 0.1,
+    advice: (e) => (e > 0 ? '往你的右邊移一點' : '往你的左邊移一點'),
+  },
+  {
+    id: 'vertical', label: '高低位置',
+    error: (m) => {
+      const slack = Math.max((1 - m.crop.height / m.frame.height) / 2, 0.02)
+      return offCentre(m.crop.y, m.crop.height, m.frame.height) / slack
+    },
+    advice: (e) => (e > 0 ? '你太低了，坐高一點，或把鏡頭調低' : '你太高了，坐低一點，或把鏡頭調高'),
+  },
+  {
+    id: 'brightness', label: '亮度',
+    error: (m) => (m.brightness - 160) / 75,
+    advice: (e) => (e > 0 ? '臉太亮了，離燈遠一點' : '臉太暗了，把燈開亮一點'),
+  },
+  {
+    id: 'evenLight', label: '光線均勻',
+    error: (m) => Math.log(m.leftRightLight) / Math.log(1.4),
+    advice: (e) => (e > 0 ? '右臉太暗，讓光從正面照過來' : '左臉太暗，讓光從正面照過來'),
+  },
+  {
+    id: 'shouldersVisible', label: '肩膀入鏡',
+    error: (m) => (m.shoulderTilt === null ? 2 : 0),
+    advice: () => '看不到肩膀，往後退一點',
+  },
+  {
+    id: 'shoulders', label: '肩膀水平',
+    error: (m) => (m.shoulderTilt ?? 0) / 2.5,
+    advice: (e) => (e > 0 ? '右肩放低一點' : '左肩放低一點'),
+  },
+  {
+    id: 'roll', label: '頭擺正',
+    error: (m) => m.roll / 3,
+    advice: (e) => (e > 0 ? '頭歪了，往右邊擺正' : '頭歪了，往左邊擺正'),
+  },
+  {
+    id: 'yaw', label: '臉朝正面',
+    error: (m) => m.yaw / 5,
+    advice: (e) => (e > 0 ? '臉往右轉一點' : '臉往左轉一點'),
+  },
+  {
+    id: 'pitch', label: '下巴',
+    error: (m) => m.pitch / 8,
+    advice: (e) => (e > 0 ? '下巴收一點' : '下巴抬高一點'),
+  },
+  {
+    id: 'mouth', label: '嘴巴閉上',
+    error: (m) => m.jawOpen / 0.1,
+    advice: () => '嘴巴閉起來',
+  },
+  // Smiling also lowers the brows, so the smile has to be settled before judging a frown.
+  {
+    id: 'smile', label: '微微的笑',
+    error: (m) => (m.smile - SMILE.ideal) / (m.smile > SMILE.ideal ? SMILE.tooMuch : SMILE.tooLittle),
+    advice: (e) => (e > 0 ? '笑容收一點，輕輕的就好' : '嘴角微微往上，想一件開心的事'),
+  },
+  {
+    id: 'frown', label: '眉頭放鬆',
+    error: (m) => m.frown / 0.55,
+    advice: () => '眉頭放鬆，不要皺眉',
+  },
+  {
+    id: 'raisedBrows', label: '眉毛放下',
+    error: (m) => m.raisedBrows / 0.5,
+    advice: () => '眉毛放下來，額頭放鬆',
+  },
+  {
+    id: 'crookedSmile', label: '嘴角對稱',
+    error: (m) => m.crookedSmile / 0.2,
+    advice: (e) => (e > 0 ? '左邊嘴角放鬆一點' : '右邊嘴角放鬆一點'),
+  },
+  {
+    id: 'eyes', label: '眼睛張開',
+    error: (m) => m.blink / 0.4,
+    advice: () => '眼睛張大一點',
+  },
+  {
+    id: 'gaze', label: '看鏡頭',
+    error: (m) => Math.max(Math.abs(m.gazeX), Math.abs(m.gazeY)) / 0.45,
+    advice: () => '眼睛看鏡頭，不要看螢幕',
+  },
+]
+
+export const CHECK_LABELS = RULES.map(({ id, label }) => ({ id, label }))
+
+export interface CheckResult { id: CheckId; passed: boolean; advice: string }
+
+/** Someone hovering at the limit would flip between pass and fail, so a passed check is allowed to drift further. */
+const PASSED_LIMIT = 1.35
+
+export function runChecks(m: Measurement, previouslyPassed: ReadonlySet<CheckId>): CheckResult[] {
+  return RULES.map(({ id, error, advice }) => {
+    const e = error(m)
+    return { id, passed: Math.abs(e) <= (previouslyPassed.has(id) ? PASSED_LIMIT : 1), advice: advice(e) }
+  })
+}
+
+/** Lower is better. */
+export function totalError(m: Measurement): number {
+  return RULES.reduce((sum, rule) => sum + Math.max(0, Math.abs(rule.error(m)) - 0.3), 0)
+}

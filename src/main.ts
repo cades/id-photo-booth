@@ -1,0 +1,255 @@
+import { backgroundWarning } from './background'
+import { CHECK_LABELS, runChecks, totalError, type CheckId, type Measurement } from './checks'
+import { Coach, type Observation } from './coach'
+import type { Rect } from './geometry'
+import { cropPhoto, layoutSheet, toJpeg } from './print'
+import { smooth } from './smoothing'
+import { Vision, type Analysis } from './vision'
+import { isSpeaking, shutterSound, speak } from './voice'
+
+const BURST_COUNT = 5
+const BURST_INTERVAL_MS = 250
+const BACKGROUND_INTERVAL_MS = 800
+
+const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
+const video = byId<HTMLVideoElement>('video')
+const overlay = byId<HTMLCanvasElement>('overlay')
+const cameraSelect = byId<HTMLSelectElement>('camera')
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+interface Shot { photo: HTMLCanvasElement; error: number; warning: string | null }
+
+let vision: Vision
+let audio: AudioContext
+let coach = new Coach()
+let smoothed: Measurement | null = null
+let passed = new Set<CheckId>()
+const skipped = new Set<CheckId>()
+let running = false
+let lastVideoTime = -1
+let lastBackgroundAt = 0
+let selectedShot: Shot | null = null
+
+const showScreen = (name: 'welcome' | 'studio' | 'result') => { document.body.dataset.screen = name }
+
+const checkButtons = new Map(CHECK_LABELS.map(({ id, label }) => {
+  const button = document.createElement('button')
+  button.textContent = label
+  button.dataset.state = 'waiting'
+  button.onclick = () => {
+    if (!skipped.delete(id)) skipped.add(id)
+  }
+  const item = document.createElement('li')
+  item.append(button)
+  byId('checks').append(item)
+  return [id, button]
+}))
+
+async function openCamera(deviceId?: string) {
+  const previous = video.srcObject as MediaStream | null
+  previous?.getTracks().forEach((track) => track.stop())
+  const stream = await navigator.mediaDevices.getUserMedia({
+    video: { width: { ideal: 3840 }, height: { ideal: 2160 }, ...(deviceId && { deviceId: { exact: deviceId } }) },
+  })
+  video.srcObject = stream
+  await video.play()
+  smoothed = null
+}
+
+async function listCameras() {
+  const cameras = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput')
+  const current = (video.srcObject as MediaStream).getVideoTracks()[0].getSettings().deviceId
+  cameraSelect.replaceChildren(...cameras.map((c) => new Option(c.label, c.deviceId, false, c.deviceId === current)))
+  return { cameras, current }
+}
+
+async function preferIphone() {
+  const { cameras, current } = await listCameras()
+  const iphone = cameras.find((c) => !/macbook|facetime|desk view|桌上|obs|virtual/i.test(c.label))
+  if (!iphone || iphone.deviceId === current) return
+  try {
+    await openCamera(iphone.deviceId)
+  } catch {
+    await openCamera(current)
+  }
+  await listCameras()
+}
+
+function observe(analysis: Analysis): Observation {
+  if (analysis.faceCount > 1) return { kind: 'crowd' }
+  if (!analysis.measurement) {
+    smoothed = null
+    passed.clear()
+    return { kind: 'nobody' }
+  }
+  smoothed = smooth(smoothed, analysis.measurement)
+  const checks = runChecks(smoothed, passed)
+  passed = new Set(checks.filter((c) => c.passed).map((c) => c.id))
+  return { kind: 'person', checks }
+}
+
+function renderChecks(observation: Observation) {
+  for (const [id, button] of checkButtons) {
+    const check = observation.kind === 'person' ? observation.checks.find((c) => c.id === id) : undefined
+    button.dataset.state = skipped.has(id) ? 'skipped' : !check ? 'waiting' : check.passed ? 'passed' : 'failed'
+  }
+}
+
+function drawOverlay(crop: Rect | undefined, shoulders: Analysis['shoulders']) {
+  overlay.width = video.videoWidth
+  overlay.height = video.videoHeight
+  const context = overlay.getContext('2d')!
+  context.lineWidth = overlay.height / 220
+  if (crop) {
+    context.strokeStyle = '#ee8468'
+    context.strokeRect(crop.x, crop.y, crop.width, crop.height)
+  }
+  if (shoulders) {
+    context.strokeStyle = passed.has('shoulders') ? '#74cf9b' : '#ee8468'
+    context.beginPath()
+    context.moveTo(shoulders.left.x, shoulders.left.y)
+    context.lineTo(shoulders.right.x, shoulders.right.y)
+    context.stroke()
+  }
+}
+
+function updateBackground(now: number) {
+  if (now - lastBackgroundAt < BACKGROUND_INTERVAL_MS) return
+  lastBackgroundAt = now
+  const inspected = vision.inspectHeadAndBackground(video)
+  byId('background').textContent = inspected
+    ? backgroundWarning(inspected.background) ?? '背景看起來可以'
+    : ''
+}
+
+function tick() {
+  if (!running) return
+  requestAnimationFrame(tick)
+  if (video.readyState < 2 || video.currentTime === lastVideoTime) return
+  lastVideoTime = video.currentTime
+  const now = performance.now()
+
+  const analysis = vision.analyze(video)
+  const observation = observe(analysis)
+  updateBackground(now)
+  renderChecks(observation)
+  drawOverlay(smoothed?.crop, analysis.shoulders)
+
+  const output = coach.update(now, observation, isSpeaking(), skipped)
+  byId('message').textContent = output.message
+  if (output.speak) speak(output.speak)
+  if (output.shoot) void shootBurst()
+}
+
+function startCoaching() {
+  coach = new Coach()
+  smoothed = null
+  passed.clear()
+  running = true
+  showScreen('studio')
+  requestAnimationFrame(tick)
+}
+
+function grabFrame(): HTMLCanvasElement {
+  const canvas = document.createElement('canvas')
+  canvas.width = video.videoWidth
+  canvas.height = video.videoHeight
+  canvas.getContext('2d')!.drawImage(video, 0, 0)
+  return canvas
+}
+
+function develop(frame: HTMLCanvasElement): Shot | null {
+  const inspected = vision.inspectHeadAndBackground(frame)
+  const { measurement } = vision.analyze(frame)
+  if (!inspected || !measurement) return null
+  const { crop, background } = inspected
+  const cutOff = crop.x < 0 || crop.y < 0 || crop.x + crop.width > frame.width || crop.y + crop.height > frame.height
+  return {
+    photo: cropPhoto(frame, crop),
+    error: totalError(measurement) + (cutOff ? 100 : 0),
+    warning: cutOff ? '照片邊緣被切到了，建議重拍' : backgroundWarning(background),
+  }
+}
+
+async function shootBurst() {
+  running = false
+  const frames: HTMLCanvasElement[] = []
+  for (let i = 0; i < BURST_COUNT; i++) {
+    frames.push(grabFrame())
+    shutterSound(audio)
+    byId('flash').animate([{ opacity: 0.8 }, { opacity: 0 }], 180)
+    await wait(BURST_INTERVAL_MS)
+  }
+  byId('message').textContent = '處理中'
+  await wait(50)
+  const shots = frames.map(develop).filter((shot) => shot !== null).sort((a, b) => a.error - b.error)
+  if (shots.length === 0) {
+    speak('沒拍到臉，再來一次')
+    startCoaching()
+    return
+  }
+  speak('拍好了，來挑一張')
+  showShots(shots)
+}
+
+function showShots(shots: Shot[]) {
+  const buttons = shots.map((shot, index) => {
+    const button = document.createElement('button')
+    button.setAttribute('aria-label', `第 ${index + 1} 張`)
+    button.append(shot.photo)
+    button.onclick = () => {
+      selectedShot = shot
+      buttons.forEach((b) => b.setAttribute('aria-pressed', String(b === button)))
+      byId('warning').textContent = shot.warning ?? ''
+    }
+    return button
+  })
+  byId('shots').replaceChildren(...buttons)
+  buttons[0].click()
+  showScreen('result')
+}
+
+async function download(canvas: HTMLCanvasElement, name: string) {
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(await toJpeg(canvas))
+  link.download = name
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 10_000)
+}
+
+function describeError(error: unknown): string {
+  if (error instanceof DOMException && error.name === 'NotAllowedError') return '瀏覽器沒有鏡頭權限。請按允許，再試一次。'
+  if (error instanceof DOMException && error.name === 'NotFoundError') return '找不到鏡頭。'
+  return `開不起來：${error instanceof Error ? error.message : String(error)}`
+}
+
+byId<HTMLButtonElement>('start').onclick = async (event) => {
+  const button = event.currentTarget as HTMLButtonElement
+  button.disabled = true
+  button.textContent = '準備中…'
+  byId('error').textContent = ''
+  audio = new AudioContext()
+  speak('歡迎光臨，請站到鏡頭前面')
+  try {
+    await openCamera()
+    await preferIphone()
+    vision ??= await Vision.load()
+    navigator.wakeLock?.request('screen').catch(() => {})
+    startCoaching()
+  } catch (error) {
+    byId('error').textContent = describeError(error)
+  } finally {
+    button.disabled = false
+    button.textContent = '開始'
+  }
+}
+cameraSelect.onchange = () => openCamera(cameraSelect.value).catch((error) => {
+  byId('message').textContent = describeError(error)
+})
+byId('shoot').onclick = () => { if (running) void shootBurst() }
+byId('retake').onclick = startCoaching
+byId('save-photo').onclick = () => selectedShot && download(selectedShot.photo, '證件照-2吋.jpg')
+byId('save-sheet').onclick = () => selectedShot && download(layoutSheet(selectedShot.photo), '證件照-4x6排版.jpg')
+video.classList.add('mirrored')
+overlay.classList.add('mirrored')
+speechSynthesis.getVoices()
