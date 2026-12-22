@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" role="img" aria-label="示範：依序提醒右肩放低、下巴收一點、眼睛也要笑，全部做到後拍照">
+<style>
+text{font-family:system-ui,'PingFang TC','Noto Sans TC',sans-serif}
+@keyframes s0{0%,0%{opacity:1}0%,24.9%{opacity:1}25%,100%{opacity:0}}@keyframes s1{0%,24.9%{opacity:0}25%,49.9%{opacity:1}50%,100%{opacity:0}}@keyframes s2{0%,49.9%{opacity:0}50%,74.9%{opacity:1}75%,100%{opacity:0}}@keyframes s3{0%,74.9%{opacity:0}75%,99.9%{opacity:1}100%,100%{opacity:1}}
+.m{opacity:0;animation-duration:12s;animation-iteration-count:infinite}
+.body{transform-origin:215px 330px;animation:body 12s infinite}
+@keyframes body{0%,14%{transform:rotate(-7deg)}22%,100%{transform:rotate(0)}}
+.head{animation:head 12s infinite}
+@keyframes head{0%,39%{transform:translateY(-9px)}47%,100%{transform:translateY(0)}}
+.flat{animation:flat 12s infinite} .smile{animation:smile 12s infinite}
+@keyframes flat{0%,49.9%{opacity:1}50%,100%{opacity:0}} @keyframes smile{0%,49.9%{opacity:0}50%,100%{opacity:1}}
+.open{animation:open 12s infinite} .happy{animation:happy 12s infinite}
+@keyframes open{0%,64.9%{opacity:1}65%,100%{opacity:0}} @keyframes happy{0%,64.9%{opacity:0}65%,100%{opacity:1}}
+.flash{opacity:0;animation:flash 12s infinite} @keyframes flash{0%,87%{opacity:0}88%{opacity:.95}93%,100%{opacity:0}}
+.c{fill:#ee8468} .c1{animation:c1 12s infinite} .c2{animation:c2 12s infinite} .c3{animation:c3 12s infinite}
+@keyframes c1{0%,20%{fill:#ee8468}21%,100%{fill:#74cf9b}} @keyframes c2{0%,45%{fill:#ee8468}46%,100%{fill:#74cf9b}} @keyframes c3{0%,66%{fill:#ee8468}67%,100%{fill:#74cf9b}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}.s3{opacity:1!important}.flat,.open{opacity:0}}
+</style>
+<defs><clipPath id="v"><rect width="430" height="300"/></clipPath></defs>
+<rect width="640" height="400" rx="14" fill="#171615"/>
+<g clip-path="url(#v)"><rect width="430" height="300" rx="14" fill="#f1eee8"/>
+<g class="body"><path d="M95 330c4-68 48-88 88-94h64c40 6 84 26 88 94z" fill="#26282f"/><path d="M183 236l32 50 32-50-14-12h-36z" fill="#fff"/><path d="M208 262h14l5 60h-24z" fill="#4d93dd"/></g>
+<g class="head"><path d="M196 196h38v40q-19 16-38 0z" fill="#dca37f"/><ellipse cx="215" cy="145" rx="50" ry="63" fill="#ecb993"/><path d="M163 142c-6-58 24-76 54-76s58 20 50 76c-6-28-16-40-26-44-22 8-50 8-62 2-8 8-14 22-16 42z" fill="#2a2522"/>
+<path d="M184 132q10-6 20 0M226 132q10-6 20 0" stroke="#2a2522" stroke-width="4" fill="none" stroke-linecap="round"/>
+<g class="open" fill="#2a2522"><circle cx="195" cy="148" r="4.5"/><circle cx="236" cy="148" r="4.5"/></g>
+<path class="happy" d="M187 150q8-8 16 0M228 150q8-8 16 0" stroke="#2a2522" stroke-width="4" fill="none" stroke-linecap="round"/>
+<path class="flat" d="M200 182h30" stroke="#a8553f" stroke-width="4" stroke-linecap="round"/><path class="smile" d="M196 178q19 16 38 0" stroke="#a8553f" stroke-width="4" fill="none" stroke-linecap="round"/></g>
+<rect x="118" y="38" width="194" height="249" fill="none" stroke="#ee8468" stroke-width="2.5"/>
+<rect class="flash" width="430" height="300" fill="#fff"/></g>
+<g fill="#fff" font-size="34" font-weight="700" text-anchor="middle"><text class="m s0" style="animation-name:s0" x="215" y="362">右肩放低一點</text><text class="m s1" style="animation-name:s1" x="215" y="362">下巴收一點</text><text class="m s2" style="animation-name:s2" x="215" y="362">嘴巴笑了，眼睛還沒</text><text class="m s3" style="animation-name:s3" x="215" y="362">很好！</text></g>
+<g font-size="18"><text class="c c1" x="462" y="60">● 肩膀水平</text><text class="c c2" x="462" y="98">● 下巴</text><text class="c c3" x="462" y="136">● 微笑自然</text><text x="462" y="190" fill="#a69f94" font-size="14">一次只講一件事</text><text x="462" y="214" fill="#a69f94" font-size="14">做到了才拍</text></g>
+</svg>

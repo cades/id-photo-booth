@@ -4,7 +4,13 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>一個人的照相館</title>
-    <link rel="icon" href="data:," />
+    <meta name="description" content="一個人也能拍證件照：看著鏡頭，用語音教你調整姿勢和表情，站好了自動拍。照片不會上傳。" />
+    <!-- connect-src 'self' also stops MediaPipe from reporting usage statistics to Google. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <link rel="icon" href="/favicon.svg" />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body data-screen="welcome">
@@ -15,15 +21,21 @@
         <li>站在白牆前，離牆一步。</li>
         <li>鏡頭放在眼睛的高度，離你約 1.5 公尺。</li>
         <li>穿深色、有領子的衣服，才不會跟白牆混在一起。</li>
-        <li>把 Mac 的聲音打開。</li>
+        <li>把聲音打開。<button id="try-voice" class="small">試聽</button></li>
       </ol>
       <fieldset>
         <legend>要拍哪一種</legend>
         <label><input type="radio" name="mode" value="general" checked /> 一般模式：表情自然就好，站好就倒數拍照</label>
         <label><input type="radio" name="mode" value="smile" /> 要求笑容：一步一步帶你笑，笑得自然才收</label>
       </fieldset>
+      <p id="no-voice" class="hint" hidden>這台裝置沒有中文語音，請看畫面上的大字。</p>
       <button id="start" class="primary">開始</button>
+      <p id="progress" class="hint" role="status"></p>
       <p id="error" role="alert"></p>
+      <footer class="hint">
+        照片只在你的裝置上處理，不會上傳，也不會傳送任何使用紀錄。
+        <a href="https://github.com/cades/id-photo-booth">看原始碼</a>
+      </footer>
     </main>
 
     <main id="studio">
@@ -52,6 +64,7 @@
         <label><input type="radio" name="style" value="general" checked /> 一般（履歷、員工證）：有脖子和肩膀</label>
         <label><input type="radio" name="style" value="passport" /> 護照：頭比較大，照外交部規定</label>
       </fieldset>
+      <label class="toggle"><input type="checkbox" id="white-backdrop" /> 背景調成白色，臉稍微調亮（護照不能用）</label>
       <div id="shots"></div>
       <p id="warning"></p>
       <div class="actions">

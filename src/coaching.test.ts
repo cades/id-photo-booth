@@ -35,6 +35,11 @@ describe('姿勢檢查', () => {
     [{ clothesContrast: 20 }, '衣服跟背景太像了，換深色的衣服'],
     [{ leftRightLight: 1.8 }, '右臉太暗，讓光從正面照過來'],
   ])('%o', (change, advice) => expect(adviceFor(change)).toEqual([advice]))
+  it('直拿手機時，以畫面寬度判斷會不會被切到', () => {
+    const frame = { width: 1080, height: 1920 }
+    expect(adviceFor({ frame, crop: { x: 97, y: 390, width: 886, height: 1139 } })).toEqual([])
+    expect(adviceFor({ frame, crop: { x: -10, y: 250, width: 1100, height: 1414 } })).toContain('往後退一點')
+  })
   it('已經過關的項目允許多飄一點', () => {
     expect(adviceFor({ yaw: 5 })).toHaveLength(1)
     expect(adviceFor({ yaw: 5 }, new Set<CheckId>(['yaw']))).toEqual([])

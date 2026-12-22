@@ -1,3 +1,4 @@
+import { downloadModels } from './assets'
 import { backgroundWarning } from './background'
 import { CHECK_LABELS, EXPRESSION_CHECKS, runChecks, totalError, type CheckId, type Measurement } from './checks'
 import { Coach, type Observation } from './coach'
@@ -6,9 +7,10 @@ import { Grooming } from './grooming'
 import { cropPhoto, layoutSheet, toJpeg } from './print'
 import { judgeSmile } from './smile'
 import { SmileSession } from './smile-session'
+import { whitenBackdrop } from './retouch'
 import { smooth } from './smoothing'
 import { Vision, type Analysis } from './vision'
-import { isSpeaking, shutterSound, speak } from './voice'
+import { hasChineseVoice, isSpeaking, shutterSound, speak } from './voice'
 
 const MAX_SHOTS = 6
 const BURST_COUNT = 5
@@ -21,14 +23,16 @@ const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) 
 const video = byId<HTMLVideoElement>('video')
 const overlay = byId<HTMLCanvasElement>('overlay')
 const cameraSelect = byId<HTMLSelectElement>('camera')
+const isHandheld = matchMedia('(pointer: coarse)').matches
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 type Mode = 'general' | 'smile'
-interface Print { photo: HTMLCanvasElement; warning: string | null }
+interface Print { photo: HTMLCanvasElement; retouched: HTMLCanvasElement | null; warning: string | null }
 interface Shot { prints: Record<PhotoStyle, Print>; error: number; smileTip: string | null }
 interface Candid { frame: HTMLCanvasElement; error: number }
 
 let vision: Vision
+let models = startModelDownload()
 let audio: AudioContext
 let coach = new Coach()
 let grooming: Grooming | null = null
@@ -60,14 +64,22 @@ const checkButtons = new Map(CHECK_LABELS.map(({ id, label }) => {
   return [id, button]
 }))
 
+function closeCamera() {
+  const stream = video.srcObject as MediaStream | null
+  stream?.getTracks().forEach((track) => track.stop())
+}
+
 async function openCamera(deviceId?: string) {
-  const previous = video.srcObject as MediaStream | null
-  previous?.getTracks().forEach((track) => track.stop())
+  closeCamera()
   const stream = await navigator.mediaDevices.getUserMedia({
-    video: { width: { ideal: 3840 }, height: { ideal: 2160 }, ...(deviceId && { deviceId: { exact: deviceId } }) },
+    video: {
+      ...(isHandheld ? { width: { ideal: 1920 }, height: { ideal: 1080 } } : { width: { ideal: 3840 }, height: { ideal: 2160 } }),
+      ...(deviceId ? { deviceId: { exact: deviceId } } : { facingMode: 'user' }),
+    },
   })
   video.srcObject = stream
   await video.play()
+  byId('view').classList.toggle('mirrored', stream.getVideoTracks()[0].getSettings().facingMode !== 'environment')
   smoothed = null
 }
 
@@ -80,6 +92,7 @@ async function listCameras() {
 
 async function preferIphone() {
   const { cameras, current } = await listCameras()
+  if (isHandheld) return
   const iphone = cameras.find((c) => !/macbook|facetime|desk view|桌上|obs|virtual/i.test(c.label))
   if (!iphone || iphone.deviceId === current) return
   try {
@@ -228,6 +241,7 @@ function develop(frame: HTMLCanvasElement): Shot | null {
   const smile = relaxedFace && judgeSmile(measurement, relaxedFace)
   const print = (crop: Rect): Print => ({
     photo: cropPhoto(frame, crop),
+    retouched: null,
     warning: isCutOff(crop, frame) ? '照片邊緣被切到了，建議重拍' : backgroundWarning(background),
   })
   return {
@@ -275,13 +289,33 @@ function showShots(newShots: Shot[]) {
 
 const selectedStyle = () => document.querySelector<HTMLInputElement>('input[name=style]:checked')!.value as PhotoStyle
 const selectedPrint = () => selectedShot!.prints[selectedStyle()]
+const whiteBackdrop = byId<HTMLInputElement>('white-backdrop')
+/** Passport offices reject altered backgrounds. */
+const wantsRetouch = () => whiteBackdrop.checked && selectedStyle() !== 'passport'
+
+function finishedPhoto(print: Print): HTMLCanvasElement {
+  if (!wantsRetouch()) return print.photo
+  return (print.retouched ??= retouch(print.photo))
+}
+
+function retouch(photo: HTMLCanvasElement): HTMLCanvasElement {
+  const { width, height } = photo
+  const person = vision.personMask(photo)
+  if (!person) return photo
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  canvas.getContext('2d')!.putImageData(whitenBackdrop(photo.getContext('2d')!.getImageData(0, 0, width, height), person), 0, 0)
+  return canvas
+}
 
 function renderShots() {
+  whiteBackdrop.disabled = selectedStyle() === 'passport'
   byId('shots').replaceChildren(...shots.map((shot, index) => {
     const button = document.createElement('button')
     button.setAttribute('aria-label', `第 ${index + 1} 張`)
     button.setAttribute('aria-pressed', String(shot === selectedShot))
-    button.append(shot.prints[selectedStyle()].photo)
+    button.append(finishedPhoto(shot.prints[selectedStyle()]))
     button.onclick = () => {
       selectedShot = shot
       renderShots()
@@ -289,7 +323,7 @@ function renderShots() {
     return button
   }))
   const smileNote = selectedShot!.smileTip && `這張的笑還可以更好：${selectedShot!.smileTip}`
-  byId('warning').textContent = selectedPrint().warning ?? smileNote ?? ''
+  byId('warning').textContent = (wantsRetouch() ? null : selectedPrint().warning) ?? smileNote ?? ''
 }
 
 async function download(canvas: HTMLCanvasElement, name: string) {
@@ -298,6 +332,15 @@ async function download(canvas: HTMLCanvasElement, name: string) {
   link.download = name
   link.click()
   setTimeout(() => URL.revokeObjectURL(link.href), 10_000)
+}
+
+function startModelDownload() {
+  const progress = document.getElementById('progress')!
+  const download = downloadModels((share) => {
+    progress.textContent = `正在準備，第一次要下載約 31 MB… ${Math.floor(share * 100)}%`
+  })
+  download.then(() => { progress.textContent = '準備好了' }, () => { progress.textContent = '下載中斷了，按「開始」會再試一次' })
+  return download
 }
 
 function describeError(error: unknown): string {
@@ -316,11 +359,13 @@ byId<HTMLButtonElement>('start').onclick = async (event) => {
   try {
     await openCamera()
     await preferIphone()
-    vision ??= await Vision.load()
+    vision ??= await Vision.load(await models)
     navigator.wakeLock?.request('screen').catch(() => {})
     beginGrooming()
     startCoaching()
   } catch (error) {
+    closeCamera()
+    models = models.catch(startModelDownload)
     byId('error').textContent = describeError(error)
   } finally {
     button.disabled = false
@@ -333,10 +378,13 @@ cameraSelect.onchange = () => openCamera(cameraSelect.value).catch((error) => {
 byId('shoot').onclick = () => { if (running) void shootBurst() }
 byId('skip-grooming').onclick = () => grooming?.skip()
 byId('retake').onclick = startCoaching
-byId('change-mode').onclick = () => showScreen('welcome')
-byId('save-photo').onclick = () => download(selectedPrint().photo, `證件照-${STYLE_NAMES[selectedStyle()]}-2吋.jpg`)
-byId('save-sheet').onclick = () => download(layoutSheet(selectedPrint().photo), `證件照-${STYLE_NAMES[selectedStyle()]}-4x6排版.jpg`)
+byId('change-mode').onclick = () => {
+  closeCamera()
+  showScreen('welcome')
+}
+byId('try-voice').onclick = () => speak('你好，下巴收一點，很好')
+byId('save-photo').onclick = () => download(finishedPhoto(selectedPrint()), `證件照-${STYLE_NAMES[selectedStyle()]}-2吋.jpg`)
+byId('save-sheet').onclick = () => download(layoutSheet(finishedPhoto(selectedPrint())), `證件照-${STYLE_NAMES[selectedStyle()]}-4x6排版.jpg`)
 byId('styles').onchange = renderShots
-video.classList.add('mirrored')
-overlay.classList.add('mirrored')
-speechSynthesis.getVoices()
+whiteBackdrop.onchange = renderShots
+void hasChineseVoice().then((available) => { byId('no-voice').hidden = available })

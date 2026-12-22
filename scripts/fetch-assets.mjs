@@ -10,8 +10,9 @@ const MODELS = {
 await mkdir('public/models', { recursive: true })
 await cp('node_modules/@mediapipe/tasks-vision/wasm', 'public/wasm', {
   recursive: true,
-  filter: (path) => !path.includes('mask_tracker'),
+  filter: (path) => !/mask_tracker|_module_/.test(path),
 })
+await cp('node_modules/@mediapipe/tasks-vision/NOTICE', 'public/wasm/NOTICE.txt')
 
 for (const [name, path] of Object.entries(MODELS)) {
   const target = `public/models/${name}`

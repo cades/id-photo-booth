@@ -2,6 +2,7 @@ import {
   FaceLandmarker, FilesetResolver, ImageSegmenter, PoseLandmarker,
   type FaceLandmarkerResult, type NormalizedLandmark,
 } from '@mediapipe/tasks-vision'
+import type { Models } from './assets'
 import { backgroundWarning } from './background'
 import type { Measurement } from './checks'
 import { headAngles, idPhotoCrop, shoulderTilt, TYPICAL_CROWN_RATIO, type PhotoStyle, type Point, type Rect } from './geometry'
@@ -45,19 +46,19 @@ export class Vision {
     private segmenter: ImageSegmenter,
   ) {}
 
-  static async load(): Promise<Vision> {
-    const fileset = await FilesetResolver.forVisionTasks('/wasm')
-    const base = (file: string) => ({ modelAssetPath: `/models/${file}`, delegate: 'GPU' as const })
+  static async load(models: Models): Promise<Vision> {
+    const fileset = await FilesetResolver.forVisionTasks(`${import.meta.env.BASE_URL}wasm`)
+    const base = (modelAssetBuffer: Uint8Array) => ({ modelAssetBuffer, delegate: 'GPU' as const })
     const face = await FaceLandmarker.createFromOptions(fileset, {
-      baseOptions: base('face_landmarker.task'), runningMode: 'VIDEO', numFaces: 2,
+      baseOptions: base(models.face), runningMode: 'VIDEO', numFaces: 2,
       outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true,
     })
     const pose = await PoseLandmarker.createFromOptions(fileset, {
-      baseOptions: base('pose_landmarker_full.task'), runningMode: 'VIDEO', numPoses: 1,
+      baseOptions: base(models.pose), runningMode: 'VIDEO', numPoses: 1,
     })
     const segmenter = await ImageSegmenter.createFromOptions(fileset, {
-      baseOptions: base('selfie_multiclass.tflite'), runningMode: 'VIDEO',
-      outputCategoryMask: true, outputConfidenceMasks: false,
+      baseOptions: base(models.segmenter), runningMode: 'VIDEO',
+      outputCategoryMask: true, outputConfidenceMasks: true,
     })
     return new Vision(face, pose, segmenter)
   }
@@ -99,6 +100,15 @@ export class Vision {
       clothesContrast: clothesContrast(pixels, categories),
     }
     return { crops, background }
+  }
+
+  /** How likely each pixel belongs to the person, 0 to 1. */
+  personMask(photo: HTMLCanvasElement): Float32Array | null {
+    let mask: Float32Array | null = null
+    this.segmenter.segmentForVideo(photo, this.nextTimestamp(), (result) => {
+      mask = result.confidenceMasks?.[CATEGORY.background].getAsFloat32Array().map((background) => 1 - background) ?? null
+    })
+    return mask
   }
 
   private nextTimestamp(): number {
