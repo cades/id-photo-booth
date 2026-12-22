@@ -19,11 +19,15 @@ export interface Measurement {
   brightness: number
   /** Cheek brightness, person's left divided by right. */
   leftRightLight: number
+  /** Share of the eyebrows hidden under hair, 0 to 1. */
+  hiddenBrows: number
+  /** Colour distance between clothes and wall; null when either is out of view. */
+  clothesContrast: number | null
 }
 
 export type CheckId =
   | 'distance' | 'horizontal' | 'vertical' | 'brightness' | 'evenLight'
-  | 'shouldersVisible' | 'shoulders' | 'roll' | 'yaw' | 'pitch' | 'mouth' | 'frown' | 'raisedBrows' | 'crookedSmile' | 'smile' | 'eyes' | 'gaze'
+  | 'shouldersVisible' | 'clothes' | 'fringe' | 'shoulders' | 'roll' | 'yaw' | 'pitch' | 'mouth' | 'frown' | 'raisedBrows' | 'crookedSmile' | 'smile' | 'eyes' | 'gaze'
 
 interface Rule {
   id: CheckId
@@ -35,6 +39,7 @@ interface Rule {
 
 const CROP_TO_FRAME = { ideal: 0.75, tolerance: 0.17 }
 const SMILE = { ideal: 0.25, tooLittle: 0.22, tooMuch: 0.35 }
+const MIN_CLOTHES_CONTRAST = 45
 const offCentre = (start: number, length: number, frame: number) => (start + length / 2) / frame - 0.5
 
 /** Ordered: moving the body or the lamp undoes finer adjustments, so those come first. */
@@ -71,6 +76,16 @@ const RULES: Rule[] = [
     id: 'shouldersVisible', label: '肩膀入鏡',
     error: (m) => (m.shoulderTilt === null ? 2 : 0),
     advice: () => '看不到肩膀，往後退一點',
+  },
+  {
+    id: 'clothes', label: '衣服顏色',
+    error: (m) => (m.clothesContrast === null ? 0 : MIN_CLOTHES_CONTRAST / Math.max(m.clothesContrast, 1)),
+    advice: () => '衣服跟背景太像了，換深色的衣服',
+  },
+  {
+    id: 'fringe', label: '露出眉毛',
+    error: (m) => m.hiddenBrows / 0.25,
+    advice: () => '瀏海撥開，露出眉毛',
   },
   {
     id: 'shoulders', label: '肩膀水平',

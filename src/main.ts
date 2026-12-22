@@ -2,6 +2,7 @@ import { backgroundWarning } from './background'
 import { CHECK_LABELS, runChecks, totalError, type CheckId, type Measurement } from './checks'
 import { Coach, type Observation } from './coach'
 import type { Rect } from './geometry'
+import { Grooming } from './grooming'
 import { cropPhoto, layoutSheet, toJpeg } from './print'
 import { smooth } from './smoothing'
 import { Vision, type Analysis } from './vision'
@@ -22,6 +23,7 @@ interface Shot { photo: HTMLCanvasElement; error: number; warning: string | null
 let vision: Vision
 let audio: AudioContext
 let coach = new Coach()
+let grooming: Grooming | null = null
 let smoothed: Measurement | null = null
 let passed = new Set<CheckId>()
 const skipped = new Set<CheckId>()
@@ -135,10 +137,28 @@ function tick() {
   renderChecks(observation)
   drawOverlay(smoothed?.crop, analysis.shoulders)
 
+  if (grooming) {
+    const reminder = grooming.update(now, observation.kind === 'person', isSpeaking())
+    byId('message').textContent = reminder.message
+    if (reminder.speak) speak(reminder.speak)
+    if (!reminder.done) return
+    endGrooming()
+  }
+
   const output = coach.update(now, observation, isSpeaking(), skipped)
   byId('message').textContent = output.message
   if (output.speak) speak(output.speak)
   if (output.shoot) void shootBurst()
+}
+
+function beginGrooming() {
+  grooming = new Grooming()
+  byId('skip-grooming').hidden = false
+}
+
+function endGrooming() {
+  grooming = null
+  byId('skip-grooming').hidden = true
 }
 
 function startCoaching() {
@@ -173,6 +193,7 @@ function develop(frame: HTMLCanvasElement): Shot | null {
 
 async function shootBurst() {
   running = false
+  endGrooming()
   const frames: HTMLCanvasElement[] = []
   for (let i = 0; i < BURST_COUNT; i++) {
     frames.push(grabFrame())
@@ -235,6 +256,7 @@ byId<HTMLButtonElement>('start').onclick = async (event) => {
     await preferIphone()
     vision ??= await Vision.load()
     navigator.wakeLock?.request('screen').catch(() => {})
+    beginGrooming()
     startCoaching()
   } catch (error) {
     byId('error').textContent = describeError(error)
@@ -247,6 +269,7 @@ cameraSelect.onchange = () => openCamera(cameraSelect.value).catch((error) => {
   byId('message').textContent = describeError(error)
 })
 byId('shoot').onclick = () => { if (running) void shootBurst() }
+byId('skip-grooming').onclick = () => grooming?.skip()
 byId('retake').onclick = startCoaching
 byId('save-photo').onclick = () => selectedShot && download(selectedShot.photo, '證件照-2吋.jpg')
 byId('save-sheet').onclick = () => selectedShot && download(layoutSheet(selectedShot.photo), '證件照-4x6排版.jpg')

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { runChecks, type CheckId, type Measurement } from './checks'
 import { Coach, type Observation } from './coach'
 import { headAngles, idPhotoCrop, shoulderTilt } from './geometry'
+import { Grooming } from './grooming'
 import { setJpegDensity } from './print'
 
 const perfect: Measurement = {
@@ -9,6 +10,7 @@ const perfect: Measurement = {
   crop: { x: 645, y: 135, width: 630, height: 810 },
   yaw: 0, pitch: 0, roll: 0, shoulderTilt: 0, blink: 0.1, gazeX: 0, gazeY: 0,
   jawOpen: 0, smile: 0.2, crookedSmile: 0, frown: 0.1, raisedBrows: 0, brightness: 170, leftRightLight: 1,
+  hiddenBrows: 0, clothesContrast: 200,
 }
 const adviceFor = (change: Partial<Measurement>, passed = new Set<CheckId>()) =>
   runChecks({ ...perfect, ...change }, passed).filter((c) => !c.passed).map((c) => c.advice)
@@ -26,6 +28,8 @@ describe('姿勢檢查', () => {
     [{ smile: 0.9 }, '笑容收一點，輕輕的就好'],
     [{ frown: 0.8 }, '眉頭放鬆，不要皺眉'],
     [{ crop: { x: 1100, y: 135, width: 630, height: 810 } }, '往你的右邊移一點'],
+    [{ hiddenBrows: 0.5 }, '瀏海撥開，露出眉毛'],
+    [{ clothesContrast: 20 }, '衣服跟背景太像了，換深色的衣服'],
     [{ leftRightLight: 1.8 }, '右臉太暗，讓光從正面照過來'],
   ])('%o', (change, advice) => expect(adviceFor(change)).toEqual([advice]))
   it('已經過關的項目允許多飄一點', () => {
@@ -81,6 +85,28 @@ describe('攝影師節奏', () => {
   })
   it('沒有人時請人站過來', () =>
     expect(play(new Coach(), 0, 1000, { kind: 'nobody' }).spoken).toEqual(['看不到你的臉，請站到鏡頭前面']))
+})
+
+describe('整理服裝儀容', () => {
+  it('有人出現才開始，每項只唸一次，唸完就結束', () => {
+    const grooming = new Grooming()
+    expect(grooming.update(0, false, false).speak).toBeNull()
+    const spoken: string[] = []
+    let now = 0
+    for (; now < 60_000; now += 100) {
+      const { done, speak } = grooming.update(now, true, false)
+      if (done) break
+      if (speak) spoken.push(speak)
+    }
+    expect(spoken).toHaveLength(5)
+    expect(new Set(spoken).size).toBe(5)
+    expect(now).toBeLessThan(25_000)
+  })
+  it('可以直接跳過', () => {
+    const grooming = new Grooming()
+    grooming.skip()
+    expect(grooming.update(0, true, false).done).toBe(true)
+  })
 })
 
 it('在 JPEG 檔頭寫入列印解析度', () => {

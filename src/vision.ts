@@ -8,10 +8,13 @@ import { headAngles, idPhotoCrop, shoulderTilt, TYPICAL_CROWN_RATIO, type Point,
 const FACE = { forehead: 10, chin: 152, rightCheek: 50, leftCheek: 280, rightEdge: 234, leftEdge: 454 }
 const POSE = { leftShoulder: 11, rightShoulder: 12 }
 const HEAD_CATEGORIES = new Set([1, 3])
-const BACKGROUND_CATEGORY = 0
+const CATEGORY = { background: 0, hair: 1, clothes: 4 }
+const EYEBROWS = [70, 63, 105, 66, 107, 300, 293, 334, 296, 336]
 const SMALL_WIDTH = 480
 
 export interface Background { brightness: number; unevenness: number; tint: number }
+
+type Attire = Pick<Measurement, 'hiddenBrows' | 'clothesContrast'>
 
 export interface Analysis {
   faceCount: number
@@ -30,6 +33,7 @@ const luma = (r: number, g: number, b: number) => 0.2126 * r + 0.7152 * g + 0.07
 
 export class Vision {
   private crownRatio = TYPICAL_CROWN_RATIO
+  private attire: Attire = { hiddenBrows: 0, clothesContrast: null }
   private lastTimestamp = 0
   private small = document.createElement('canvas')
   private smallContext = this.small.getContext('2d', { willReadFrequently: true })!
@@ -64,7 +68,7 @@ export class Vision {
     return { faceCount: faces.faceLandmarks.length, measurement, shoulders }
   }
 
-  /** Finds the real top of the hair, which the face landmarks do not cover, and inspects the wall inside the crop. */
+  /** Slower pass: finds the real top of the hair, which face landmarks do not cover, and inspects attire and wall. */
   inspectHeadAndBackground(frame: Frame): { crop: Rect; background: Background } | null {
     const landmarks = this.face.detectForVideo(frame, this.nextTimestamp()).faceLandmarks[0]
     if (!landmarks) return null
@@ -84,6 +88,10 @@ export class Vision {
     }
     const crop = this.cropFor(frame, landmarks)
     const scale = width / sizeOf(frame).width
+    this.attire = {
+      hiddenBrows: hiddenBrowShare(categories, width, height, landmarks),
+      clothesContrast: clothesContrast(pixels, categories),
+    }
     return { crop, background: measureBackground(pixels, categories, width, height, crop, scale) }
   }
 
@@ -133,6 +141,7 @@ export class Vision {
       raisedBrows: Math.max(shapes.browInnerUp, (shapes.browOuterUpLeft + shapes.browOuterUpRight) / 2),
       brightness: (left + right) / 2,
       leftRightLight: (left + 1) / (right + 1),
+      ...this.attire,
     }
   }
 
@@ -176,6 +185,29 @@ function findCrown(categories: Uint8Array, width: number, height: number, landma
   return null
 }
 
+function hiddenBrowShare(categories: Uint8Array, width: number, height: number, landmarks: NormalizedLandmark[]): number {
+  const hidden = EYEBROWS.filter((index) => {
+    const { x, y } = landmarks[index]
+    return categories[Math.round(y * height) * width + Math.round(x * width)] === CATEGORY.hair
+  })
+  return hidden.length / EYEBROWS.length
+}
+
+function clothesContrast({ data }: ImageData, categories: Uint8Array): number | null {
+  const averageColor = (category: number) => {
+    const sum = [0, 0, 0]
+    let count = 0
+    for (let pixel = 0; pixel < categories.length; pixel++) {
+      if (categories[pixel] !== category) continue
+      count += 1
+      for (let channel = 0; channel < 3; channel++) sum[channel] += data[pixel * 4 + channel]
+    }
+    return count > categories.length * 0.005 ? sum.map((total) => total / count) : null
+  }
+  const [clothes, wall] = [averageColor(CATEGORY.clothes), averageColor(CATEGORY.background)]
+  return clothes && wall && Math.hypot(...clothes.map((value, channel) => value - wall[channel]))
+}
+
 function measureBackground(
   { data }: ImageData, categories: Uint8Array, width: number, height: number, crop: Rect, scale: number,
 ): Background {
@@ -187,7 +219,7 @@ function measureBackground(
   let tint = 0
   for (let y = y0; y < y1; y++) {
     for (let x = x0; x < x1; x++) {
-      if (categories[y * width + x] !== BACKGROUND_CATEGORY) continue
+      if (categories[y * width + x] !== CATEGORY.background) continue
       const i = (y * width + x) * 4
       const [r, g, b] = [data[i], data[i + 1], data[i + 2]]
       const light = luma(r, g, b)

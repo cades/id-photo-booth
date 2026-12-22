@@ -14,7 +14,7 @@
       <ol>
         <li>站在白牆前，離牆一步。</li>
         <li>鏡頭放在眼睛的高度，離你約 1.5 公尺。</li>
-        <li>瀏海撥開，露出眉毛。拿下帽子和有色眼鏡。</li>
+        <li>穿深色、有領子的衣服，才不會跟白牆混在一起。</li>
         <li>把 Mac 的聲音打開。</li>
       </ol>
       <button id="start" class="primary">開始</button>
@@ -23,17 +23,20 @@
 
     <main id="studio">
       <div id="stage">
-        <video id="video" playsinline muted></video>
-        <canvas id="overlay"></canvas>
+        <div id="view">
+          <video id="video" playsinline muted></video>
+          <canvas id="overlay"></canvas>
+        </div>
         <p id="message"></p>
         <div id="flash"></div>
       </div>
       <aside>
+        <button id="skip-grooming" class="primary" hidden>整理好了，開始</button>
+        <button id="shoot">直接拍</button>
         <label>鏡頭 <select id="camera"></select></label>
         <ul id="checks"></ul>
         <p class="hint">某一項一直過不了？點它就能略過。</p>
         <p id="background" class="hint"></p>
-        <button id="shoot">直接拍</button>
       </aside>
     </main>
 

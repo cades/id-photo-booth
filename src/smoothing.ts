@@ -10,6 +10,8 @@ export function smooth(previous: Measurement | null, next: Measurement): Measure
     : mix(previous.shoulderTilt, next.shoulderTilt)
   return {
     frame: next.frame,
+    hiddenBrows: next.hiddenBrows,
+    clothesContrast: next.clothesContrast,
     crop: {
       x: mix(previous.crop.x, next.crop.x),
       y: mix(previous.crop.y, next.crop.y),

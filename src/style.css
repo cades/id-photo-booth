@@ -12,7 +12,7 @@
 }
 * { box-sizing: border-box; }
 body { margin: 0; min-height: 100dvh; background: var(--ground); color: var(--ink); }
-main { display: none; }
+main, [hidden] { display: none; }
 [data-screen='welcome'] #welcome, [data-screen='result'] #result { display: block; max-width: 60rem; margin: auto; padding: 4rem 2rem; }
 [data-screen='welcome'] #welcome { max-width: 36rem; }
 [data-screen='studio'] #studio { display: grid; grid-template-columns: 1fr 17rem; height: 100dvh; }
@@ -24,14 +24,14 @@ button:focus-visible, select:focus-visible { outline: 3px solid var(--accent); o
 .primary { background: var(--accent); color: var(--on-accent); border-color: transparent; }
 #error, #warning { color: var(--accent); min-height: 1.6em; }
 
-#stage { position: relative; background: #000; overflow: hidden; min-width: 0; }
+#stage { position: relative; display: grid; grid-template-rows: 1fr 9rem; background: #000; min-width: 0; min-height: 0; }
+#view { position: relative; }
 #video, #overlay { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .mirrored { transform: scaleX(-1); }
 #message {
-  position: absolute; inset: auto 0 0; margin: 0; padding: 1.5rem; text-align: center;
-  font-size: clamp(2.2rem, 6vw, 5.5rem); font-weight: 700; line-height: 1.2; color: #fff; background: rgb(0 0 0 / 0.6);
+  display: grid; place-content: center; margin: 0; padding: 0 1rem; text-align: center; text-wrap: balance;
+  font-size: clamp(1.8rem, 4.6vw, 4.2rem); font-weight: 700; line-height: 1.15; color: #fff;
 }
-#message:empty { display: none; }
 #flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
 
 aside { padding: 1rem; overflow: auto; display: flex; flex-direction: column; gap: 0.6rem; }
@@ -39,7 +39,7 @@ aside label { display: grid; font-size: 0.85rem; color: var(--muted); }
 aside select { width: 100%; }
 #checks { list-style: none; margin: 0; padding: 0; }
 #checks li { margin: 0; }
-#checks button { width: 100%; text-align: left; border: 0; background: none; padding: 0.15rem 0.3rem; color: var(--accent); }
+#checks button { width: 100%; text-align: left; border: 0; background: none; padding: 0 0.3rem; color: var(--accent); }
 #checks button::before { content: '✗'; display: inline-block; width: 1.5em; }
 #checks [data-state='passed'] { color: var(--good); }
 #checks [data-state='passed']::before { content: '✓'; }
